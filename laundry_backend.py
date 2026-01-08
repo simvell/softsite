@@ -407,29 +407,45 @@ def to_jpeg_bytes(img_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-def generate_gui_image_from_data(data_obj: Dict[str, Any]) -> bytes:
+def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Optional[Dict[str, Any]] = None) -> bytes:
     """
     Uses Gemini 2.5 Flash Image (nano-banana) to generate a UI image.
-    System prompt provided by you.
+    Combines supervisor's result_data with clerk's ui_data_hint instructions.
     """
-    print(f"[GUI_IMAGE] Generating image from data object with keys: {list(data_obj.keys())}")
+    print(f"[GUI_IMAGE] Generating image from result_data with keys: {list(result_data.keys())}")
+    if ui_data_hint:
+        print(f"[GUI_IMAGE] Applying ui_data_hint with keys: {list(ui_data_hint.keys())}")
+    
     system = (
         "You are a GUI generator. Display the following data in a generated image. "
         "The image should only show pure data. The data should not be contained in some device, "
         "the entire image should just be pure informational."
     )
 
+    # Build the combined data structure
+    combined_data = {
+        "data": result_data,
+    }
+    if ui_data_hint:
+        combined_data["display_instructions"] = ui_data_hint.get("display_instructions", {})
+        combined_data["personalization"] = ui_data_hint.get("personalization", {})
+        if ui_data_hint.get("messages"):
+            combined_data["messages"] = ui_data_hint["messages"]
+
     # Keep it legible & deterministic-ish
     prompt = (
-        "Render this JSON as a clean, high-contrast, readable information layout.\n"
+        "Render the 'data' object as a clean, high-contrast, readable information layout.\n"
+        "Apply the display_instructions and personalization hints if provided.\n"
         "Rules:\n"
         "- WHITE background.\n"
         "- Use simple headings, tables, lists.\n"
         "- No decorative art, no device frames, no mockups.\n"
         "- Include IDs exactly as shown.\n"
-        "- Fit within one screen.\n\n"
+        "- Fit within one screen.\n"
+        "- If personalization hints are provided (e.g., highlight morning slots), apply visual emphasis accordingly.\n"
+        "- If messages are provided, display them prominently.\n\n"
         "JSON:\n"
-        + json.dumps(data_obj, ensure_ascii=False, indent=2)
+        + json.dumps(combined_data, ensure_ascii=False, indent=2)
     )
 
     start_time = time.time()
@@ -503,10 +519,11 @@ You receive:
 Your job:
 1) Consider both the current state AND the unapplied_ledger_entries when making decisions (the unapplied entries represent changes that will be applied soon).
 2) Validate the proposed intent against business rules and privilege rules, taking into account both the current state and pending changes from unapplied_ledger_entries.
-3) If invalid: reject with reason.
-4) If valid: approve (or adjust) and return:
-   - ledger_entries: JSON lines to append to ledger.txt (this is the official executed record)
-   - result_data: a data-only structure for Clerk to show to the user (home view, updated slot table, confirmations). Mind that this will be displayed as a JPEG image, so it should be a simple data-only structure.
+3) ALWAYS provide result_data, even on rejection. The result_data will be used directly to generate the GUI.
+   - If invalid: reject with reason, and provide result_data containing the rejection message and relevant context.
+   - If valid: approve (or adjust) and return:
+     - ledger_entries: JSON lines to append to ledger.txt (this is the official executed record)
+     - result_data: a data-only structure containing the information to display (home view, slot table, confirmations, etc.). This will be displayed as a JPEG image, so it should be a simple data-only structure. The Clerk will add personalization instructions, but you provide the core data.
 
 Privilege rules (privilege="user"):
 - User can view the public slot schedule.
@@ -551,16 +568,28 @@ You are "Clerk" again. You will be given:
 - Supervisor decision (approve/reject/adjust) and its result_data and/or reason.
 - unapplied_ledger_entries: ledger entries that have been written but not yet incorporated into the state (these represent pending changes that may affect the current view)
 
-Your job:
-- Consider both the supervisor's result_data and any unapplied_ledger_entries when presenting information to the user.
-- If there are unapplied_ledger_entries that affect slots the user is viewing, you may want to mention that there are pending changes.
-- If rejected: show the rejection reason and suggest what to do next.
-- If adjusted or requires confirmation: ask the user clearly for confirmation and show relevant data.
-- If approved: show the result_data (table of slots, confirmation messages, etc).
+IMPORTANT: The GUI will be constructed from the supervisor's result_data. Your job is NOT to regenerate or rework that data.
 
-Output MUST be JSON with the same keys as before, but:
-- proposed_intent should usually be null here (you are replying, not proposing).
-- ui_data_hint should be the concrete data to display.
+Your job:
+- Analyze the supervisor's result_data in context of the user's habit summary and the current request.
+- Provide personalization instructions via ui_data_hint that align the display with user preferences.
+- If rejected: provide instructions for showing the rejection reason clearly.
+- If adjusted or requires confirmation: provide instructions for highlighting what needs confirmation.
+- If approved: provide instructions for personalizing the result_data display (e.g., highlighting preferred time slots, emphasizing relevant information based on user habits).
+
+Output MUST be JSON with these keys:
+- proposed_intent: usually null here (you are replying, not proposing).
+- needs_user_confirmation: boolean
+- clarifying_question: string|null
+- ui_data_hint: { 
+    "display_instructions": { ... },  // Instructions for how to display/emphasize elements from result_data
+    "personalization": { ... },        // User-specific preferences to apply (e.g., highlight morning slots if user prefers mornings)
+    "messages": [ ... ]                // Optional messages to show alongside the data (e.g., "Based on your preferences, morning slots are highlighted")
+  }
+- session_end: boolean
+- interaction_note_for_summary: string
+
+The ui_data_hint should NOT duplicate result_data. Instead, it should provide instructions for how to present result_data in a personalized way.
 """.strip()
 
 
@@ -957,9 +986,11 @@ async def home(request: Request):
         {"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()}
     )
 
-    ui_data = clerk_final.get("ui_data_hint") or {"message": "No UI data returned."}
-    print(f"[HOME] Generating GUI image from ui_data...")
-    jpeg = generate_gui_image_from_data(ui_data)
+    # Combine supervisor's result_data with clerk's ui_data_hint instructions
+    result_data = supervisor_result.get("result_data") or {}
+    ui_data_hint = clerk_final.get("ui_data_hint")
+    print(f"[HOME] Generating GUI image from result_data + ui_data_hint...")
+    jpeg = generate_gui_image_from_data(result_data, ui_data_hint)
     print(f"[HOME] Generated image size: {len(jpeg)} bytes")
 
     # End session summary update if requested
@@ -1051,9 +1082,11 @@ async def submit(request: Request):
         {"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()}
     )
 
-    ui_data = clerk_final.get("ui_data_hint") or {"message": "No UI data returned."}
-    print(f"[SUBMIT] Generating GUI image from ui_data...")
-    jpeg = generate_gui_image_from_data(ui_data)
+    # Combine supervisor's result_data with clerk's ui_data_hint instructions
+    result_data = supervisor_result.get("result_data") or {}
+    ui_data_hint = clerk_final.get("ui_data_hint")
+    print(f"[SUBMIT] Generating GUI image from result_data + ui_data_hint...")
+    jpeg = generate_gui_image_from_data(result_data, ui_data_hint)
     print(f"[SUBMIT] Generated image size: {len(jpeg)} bytes")
 
     # Update habit summary if session ends
