@@ -1,6 +1,3 @@
-{"ts_unix": 1767864010, "event_id": "event_1707864010_1", "user_id": "user_4548ca2174", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
-{"ts_unix": 1767865608, "event_id": "event_1", "user_id": "user_4548ca2174", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
-{"ts_unix": 1767865907, "event_id": "event_1", "user_id": "user_f73561b073", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
-{"ts_unix": 1767866174, "event_id": "event_1", "user_id": "user_92f4e37b31", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
-{"ts_unix": 1767866454, "event_id": "event_654321", "user_id": "user_ae11565ad1", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
-{"ts_unix": 1767866618, "event_id": "event_654321", "user_id": "user_072bd90b49", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767876357, "event_id": "evt_view_home_2c92900c30", "user_id": "user_2c92900c30", "privilege": "user", "action": "view_home", "details": {"note": "User viewed the home dashboard."}, "ordinal": 1}
+{"ts_unix": 1767876360, "event_id": "evt_book_slot_2c92900c30_1767876360", "user_id": "user_2c92900c30", "privilege": "user", "action": "book_slot", "details": {"slot_id": "slot_20260108_1300", "room_id": "laundry_room_1", "start_local": "2026-01-08T13:00:00", "end_local": "2026-01-08T16:00:00", "note": "User booked a laundry slot."}, "ordinal": 2}
+{"ts_unix": 1767876365, "event_id": "evt_view_slots_2c92900c30_1767876365", "user_id": "user_2c92900c30", "privilege": "user", "action": "view_slots", "details": {"date": "2026-01-08", "note": "User viewed slots for 2026-01-08."}, "ordinal": 3}

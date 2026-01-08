@@ -68,7 +68,7 @@ GENAI = genai.Client(vertexai=True, api_key=API_KEY)  # :contentReference[oaicit
 
 
 # Models
-TEXT_MODEL = "gemini-2.5-flash"
+TEXT_MODEL = "gemini-3-flash-preview"
 IMAGE_MODEL = "gemini-2.5-flash-image"  # nano-banana :contentReference[oaicite:3]{index=3}
 
 
@@ -203,6 +203,14 @@ def ensure_state_exists() -> None:
                     }
                 )
 
+        # Check if there are any existing ledger entries to determine initial applied_ledger_lines
+        existing_entries = read_all_ledger_entries()
+        max_existing_ordinal = 0
+        for entry in existing_entries:
+            ordinal = entry.get("ordinal", 0)
+            if ordinal > max_existing_ordinal:
+                max_existing_ordinal = ordinal
+        
         state = {
             "version": 1,
             "business_rules_hint": {
@@ -211,7 +219,7 @@ def ensure_state_exists() -> None:
             },
             "slots": slots,
             "last_updated_unix": int(time.time()),
-            "applied_ledger_lines": 0,
+            "applied_ledger_lines": max_existing_ordinal,
         }
         STATE_FILE.write_text(json.dumps(state, indent=2), "utf-8")
 
@@ -222,10 +230,63 @@ def read_state() -> Dict[str, Any]:
         return json.loads(STATE_FILE.read_text("utf-8"))
 
 
+def read_all_ledger_entries() -> List[Dict[str, Any]]:
+    """Read all ledger entries with their ordinals."""
+    with LEDGER_LOCK:
+        if not LEDGER_FILE.exists():
+            return []
+        lines = LEDGER_FILE.read_text("utf-8").splitlines()
+        entries = []
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                entry = json.loads(ln)
+                entries.append(entry)
+            except Exception:
+                # ignore malformed lines
+                pass
+        return entries
+
+
+def get_unapplied_ledger_entries() -> List[Dict[str, Any]]:
+    """Get all ledger entries that haven't been applied to the state yet."""
+    state = read_state()
+    applied_count = state.get("applied_ledger_lines", 0)
+    all_entries = read_all_ledger_entries()
+    # Filter entries with ordinal > applied_count
+    # Entries without ordinals (legacy entries) are assumed to be already applied (ordinal=0)
+    unapplied = [e for e in all_entries if e.get("ordinal", 0) > applied_count]
+    # Sort by ordinal to ensure correct order
+    unapplied.sort(key=lambda e: e.get("ordinal", 0))
+    return unapplied
+
+
 def write_state(new_state: Dict[str, Any]) -> None:
     with STATE_LOCK:
         new_state["last_updated_unix"] = int(time.time())
         STATE_FILE.write_text(json.dumps(new_state, indent=2), "utf-8")
+
+
+def get_next_ledger_ordinal() -> int:
+    """Get the next ordinal number for a ledger entry. Must be called with LEDGER_LOCK held."""
+    if not LEDGER_FILE.exists():
+        return 1
+    lines = LEDGER_FILE.read_text("utf-8").splitlines()
+    max_ordinal = 0
+    for ln in lines:
+        ln = ln.strip()
+        if not ln:
+            continue
+        try:
+            entry = json.loads(ln)
+            ordinal = entry.get("ordinal", 0)
+            if ordinal > max_ordinal:
+                max_ordinal = ordinal
+        except Exception:
+            pass
+    return max_ordinal + 1
 
 
 def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
@@ -236,11 +297,17 @@ def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
         LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
         if not LEDGER_FILE.exists():
             LEDGER_FILE.write_text("", "utf-8")
+        # Get starting ordinal
+        start_ordinal = get_next_ledger_ordinal()
         with LEDGER_FILE.open("a", encoding="utf-8") as f:
-            for obj in lines:
+            for idx, obj in enumerate(lines):
+                # Assign ordinal if not already present
+                if "ordinal" not in obj:
+                    obj["ordinal"] = start_ordinal + idx
                 action = obj.get("action", "unknown")
                 event_id = obj.get("event_id", "unknown")
-                print(f"[LEDGER] Writing entry: event_id={event_id}, action={action}")
+                ordinal = obj.get("ordinal")
+                print(f"[LEDGER] Writing entry: ordinal={ordinal}, event_id={event_id}, action={action}")
                 f.write(json.dumps(obj, ensure_ascii=False) + "\n")
     print(f"[LEDGER] Ledger append complete")
 
@@ -279,7 +346,21 @@ def parse_json_robust(text: str) -> Any:
 
 
 def gen_json(model: str, system: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 12000) -> Any:
-    print(f"[GEN_JSON] Generating JSON for model: {model}, system: {system}, contents: {len(contents)} parts")
+    # Identify component from system prompt
+    if system is CLERK_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Clerk", the front desk agent')):
+        component = "clerk"
+    elif system is CLERK_FINALIZE_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Clerk" again')):
+        component = "clerk_finalizer"
+    elif system is SUPERVISOR_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Supervisor", a strict validator')):
+        component = "supervisor"
+    elif system is STATE_UPDATER_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are an isolated "State Updater" agent')):
+        component = "state_updater"
+    elif system is SUMMARY_UPDATER_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are a user habit summarizer')):
+        component = "summary_updater"
+    else:
+        component = "unknown"
+    print(f"[GEN_JSON {component}] Starting {component} request (model: {model}, {len(contents)} content parts)")
+    start_time = time.time()
     resp = GENAI.models.generate_content(
         model=model,
         contents=contents,
@@ -290,7 +371,8 @@ def gen_json(model: str, system: str, contents: List[Any], temperature: float = 
             response_mime_type="application/json",
         ),
     )
-    print(f"[GEN_JSON] Response text length: {len(resp.text)} chars")
+    elapsed_time = time.time() - start_time
+    print(f"[GEN_JSON {component}] Response text length: {len(resp.text)} chars, took {elapsed_time:.2f}s")
     return parse_json_robust(resp.text)
 
 
@@ -350,6 +432,7 @@ def generate_gui_image_from_data(data_obj: Dict[str, Any]) -> bytes:
         + json.dumps(data_obj, ensure_ascii=False, indent=2)
     )
 
+    start_time = time.time()
     resp = GENAI.models.generate_content(
         model=IMAGE_MODEL,
         contents=[prompt],
@@ -362,6 +445,8 @@ def generate_gui_image_from_data(data_obj: Dict[str, Any]) -> bytes:
             max_output_tokens=2000,
         ),
     )
+    elapsed_time = time.time() - start_time
+    print(f"[GUI_IMAGE] GenAI image generation took {elapsed_time:.2f}s")
     raw = extract_first_image_bytes(resp)
     print(f"[GUI_IMAGE] Extracted raw image, size: {len(raw)} bytes")
     jpeg = to_jpeg_bytes(raw)
@@ -412,14 +497,16 @@ You receive:
 - user_id
 - user privilege level (for now: "user")
 - current state JSON (slots, bookings)
+- unapplied_ledger_entries: all ledger entries that have been written but not yet incorporated into the state (these represent pending changes)
 - proposed_intent from Clerk
 
 Your job:
-1) Validate the proposed intent against business rules and privilege rules.
-2) If invalid: reject with reason.
-3) If valid: approve (or adjust) and return:
+1) Consider both the current state AND the unapplied_ledger_entries when making decisions (the unapplied entries represent changes that will be applied soon).
+2) Validate the proposed intent against business rules and privilege rules, taking into account both the current state and pending changes from unapplied_ledger_entries.
+3) If invalid: reject with reason.
+4) If valid: approve (or adjust) and return:
    - ledger_entries: JSON lines to append to ledger.txt (this is the official executed record)
-   - result_data: a data-only structure for Clerk to show to the user (home view, updated slot table, confirmations)
+   - result_data: a data-only structure for Clerk to show to the user (home view, updated slot table, confirmations). Mind that this will be displayed as a JPEG image, so it should be a simple data-only structure.
 
 Privilege rules (privilege="user"):
 - User can view the public slot schedule.
@@ -452,6 +539,7 @@ Ledger entry schema (keep consistent):
   "privilege": string,
   "action": "view_home"|"view_slots"|"book_slot"|"cancel_booking"|"help"|"end_session",
   "details": { ... }    // include slot_id, room_id, start/end if relevant, and a short note
+  // Note: "ordinal" field will be automatically assigned by the backend when entries are written
 }
 """.strip()
 
@@ -461,8 +549,11 @@ You are "Clerk" again. You will be given:
 - user_id, privilege, user_habit_summary
 - your earlier proposed intent
 - Supervisor decision (approve/reject/adjust) and its result_data and/or reason.
+- unapplied_ledger_entries: ledger entries that have been written but not yet incorporated into the state (these represent pending changes that may affect the current view)
 
 Your job:
+- Consider both the supervisor's result_data and any unapplied_ledger_entries when presenting information to the user.
+- If there are unapplied_ledger_entries that affect slots the user is viewing, you may want to mention that there are pending changes.
 - If rejected: show the rejection reason and suggest what to do next.
 - If adjusted or requires confirmation: ask the user clearly for confirmation and show relevant data.
 - If approved: show the result_data (table of slots, confirmation messages, etc).
@@ -515,6 +606,8 @@ Output MUST be plain text only (no JSON, no markdown).
 def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any]) -> Dict[str, Any]:
     print(f"[SUPERVISOR] Processing intent for user_id={user_id}, intent_type={proposed_intent.get('intent_type')}")
     state = read_state()
+    unapplied_entries = get_unapplied_ledger_entries()
+    print(f"[SUPERVISOR] Found {len(unapplied_entries)} unapplied ledger entries")
     contents = [
         types.Part.from_text(
             text=json.dumps(
@@ -523,6 +616,7 @@ def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any
                     "privilege": privilege,
                     "proposed_intent": proposed_intent,
                     "current_state": state,
+                    "unapplied_ledger_entries": unapplied_entries,
                 },
                 ensure_ascii=False,
             )
@@ -550,10 +644,15 @@ def state_updater_apply(new_ledger_entries: List[Dict[str, Any]]) -> None:
     # Minimal sanity:
     if not isinstance(updated, dict) or "slots" not in updated:
         raise RuntimeError("State updater returned invalid state JSON")
-    # Track applied ledger lines if present
-    updated.setdefault("applied_ledger_lines", state.get("applied_ledger_lines", 0))
+    # Track applied ledger lines: set to the maximum ordinal of the entries we just applied
+    max_ordinal = state.get("applied_ledger_lines", 0)
+    for entry in new_ledger_entries:
+        ordinal = entry.get("ordinal", 0)
+        if ordinal > max_ordinal:
+            max_ordinal = ordinal
+    updated["applied_ledger_lines"] = max_ordinal
     write_state(updated)
-    print(f"[STATE_UPDATER] State updated, slots count: {len(updated.get('slots', []))}")
+    print(f"[STATE_UPDATER] State updated, slots count: {len(updated.get('slots', []))}, applied_ledger_lines: {max_ordinal}")
 
 
 # =========================
@@ -653,7 +752,6 @@ def clerk_intake(
     )
     if annotated_jpeg:
         parts.append(types.Part.from_bytes(data=annotated_jpeg, mime_type="image/jpeg"))
-
     return gen_json(TEXT_MODEL, CLERK_SYSTEM, parts, temperature=0.2, max_tokens=14000)
 
 
@@ -665,12 +763,14 @@ def clerk_finalize(
     supervisor_result: Dict[str, Any],
     session: Dict[str, Any],
 ) -> Dict[str, Any]:
+    unapplied_entries = get_unapplied_ledger_entries()
     payload = {
         "user_id": user_id,
         "privilege": privilege,
         "user_habit_summary": user_summary,
         "clerk_first": clerk_first,
         "supervisor_result": supervisor_result,
+        "unapplied_ledger_entries": unapplied_entries,
         "session_turns_tail": session.get("turns", [])[-6:],
     }
     return gen_json(
@@ -680,7 +780,6 @@ def clerk_finalize(
         temperature=0.2,
         max_tokens=14000,
     )
-
 
 def update_user_summary_if_session_ended(user_id: str, existing: str, session: Dict[str, Any]) -> None:
     # Pull short notes from turns
@@ -694,6 +793,7 @@ def update_user_summary_if_session_ended(user_id: str, existing: str, session: D
         return
     print(f"[SUMMARY] Updating user summary for user_id={user_id}, notes count: {len(notes)}")
 
+    start_time = time.time()
     resp = GENAI.models.generate_content(
         model=TEXT_MODEL,
         contents=[
@@ -712,6 +812,8 @@ def update_user_summary_if_session_ended(user_id: str, existing: str, session: D
             max_output_tokens=500,
         ),
     )
+    elapsed_time = time.time() - start_time
+    print(f"[SUMMARY] GenAI summary generation took {elapsed_time:.2f}s")
     new_summary = (resp.text or "").strip()
     if new_summary:
         print(f"[SUMMARY] Saving updated summary for user_id={user_id}, length: {len(new_summary)} chars")
@@ -736,7 +838,7 @@ def _startup():
     print(f"[STARTUP] State file ensured")
     global _watcher_thread
     _watcher_thread = threading.Thread(target=ledger_watcher_loop, args=(_stop_event,), daemon=True)
-    _watcher_thread.start()
+    #_watcher_thread.start()
     print(f"[STARTUP] Ledger watcher thread started")
 
 

@@ -110,7 +110,7 @@ class ApiClient:
         }
         body_bytes = json.dumps(body).encode("utf-8")
         headers = self._signed_headers("POST", "/api/register", body_bytes, domain)
-        r = self.http.post(url, json=body, headers=headers, timeout=30)
+        r = self.http.post(url, json=body, headers=headers, timeout=120)
         r.raise_for_status()
         token = r.json().get("token")
         if not token:
@@ -121,7 +121,7 @@ class ApiClient:
         self.register_if_needed(domain)
         url = domain + "/api/home"
         headers = self._signed_headers("GET", "/api/home", b"", domain)
-        r = self.http.get(url, headers=headers, timeout=60)
+        r = self.http.get(url, headers=headers, timeout=120)
         r.raise_for_status()
         return r.json()
 
@@ -130,10 +130,9 @@ class ApiClient:
         url = domain + "/api/submit"
         body_bytes = json.dumps(payload).encode("utf-8")
         headers = self._signed_headers("POST", "/api/submit", body_bytes, domain)
-        r = self.http.post(url, json=payload, headers=headers, timeout=60)
+        r = self.http.post(url, json=payload, headers=headers, timeout=120)
         r.raise_for_status()
         return r.json()
-
 
 @dataclass
 class Ping:
