@@ -1,0 +1,16 @@
+{
+  "frame_counter": {
+    "7Du9q/D0d6AeO+jKNdvXkKFcL86o5LImJcsvuBNO9OQ=": 0
+  },
+  "tokens": {
+    "tok_e1de954b90b14ebf8fab4a7055b5f650": "7Du9q/D0d6AeO+jKNdvXkKFcL86o5LImJcsvuBNO9OQ="
+  },
+  "users": {
+    "7Du9q/D0d6AeO+jKNdvXkKFcL86o5LImJcsvuBNO9OQ=": {
+      "client_version": "0.1",
+      "created_at": 1767863472,
+      "device_name": "MyAIBrowser",
+      "user_id": "user_e976e390d2"
+    }
+  }
+}
