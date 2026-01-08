@@ -4,7 +4,6 @@ import json
 import threading
 import time
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -113,6 +112,7 @@ def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes
     sig_b64 = headers.get("x-request-signature")
 
     if not pub_b64 or not ts or not rid or not sig_b64:
+        print(f"[AUTH] Missing signature headers for {method} {path}")
         raise HTTPException(status_code=400, detail="Missing required signature headers")
 
     try:
@@ -122,10 +122,12 @@ def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes
 
     now = int(time.time())
     if abs(now - ts_i) > 300:
+        print(f"[AUTH] Timestamp skew too large: {abs(now - ts_i)}s for {method} {path}")
         raise HTTPException(status_code=401, detail="Request timestamp outside allowed skew")
 
     purge_replay_cache(now)
     if rid in REPLAY_CACHE:
+        print(f"[AUTH] Replay detected: request_id={rid} for {method} {path}")
         raise HTTPException(status_code=409, detail="Replay detected (request id already used)")
     REPLAY_CACHE[rid] = now
 
@@ -135,7 +137,9 @@ def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes
         pk = Ed25519PublicKey.from_public_bytes(pub_raw)
         msg = canonical_string(method, path, ts, rid, body_bytes)
         pk.verify(sig_raw, msg)
-    except Exception:
+        print(f"[AUTH] Signature verified for {method} {path}, pub_key: {pub_b64[:16]}...")
+    except Exception as e:
+        print(f"[AUTH] Signature verification failed for {method} {path}: {e}")
         raise HTTPException(status_code=401, detail="Invalid signature")
 
     return pub_b64
@@ -227,13 +231,18 @@ def write_state(new_state: Dict[str, Any]) -> None:
 def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
     if not lines:
         return
+    print(f"[LEDGER] Appending {len(lines)} entries to ledger")
     with LEDGER_LOCK:
         LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
         if not LEDGER_FILE.exists():
             LEDGER_FILE.write_text("", "utf-8")
         with LEDGER_FILE.open("a", encoding="utf-8") as f:
             for obj in lines:
+                action = obj.get("action", "unknown")
+                event_id = obj.get("event_id", "unknown")
+                print(f"[LEDGER] Writing entry: event_id={event_id}, action={action}")
                 f.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    print(f"[LEDGER] Ledger append complete")
 
 
 def parse_json_robust(text: str) -> Any:
@@ -269,7 +278,8 @@ def parse_json_robust(text: str) -> Any:
     return json.loads(text)
 
 
-def gen_json(model: str, system: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 1200) -> Any:
+def gen_json(model: str, system: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 12000) -> Any:
+    print(f"[GEN_JSON] Generating JSON for model: {model}, system: {system}, contents: {len(contents)} parts")
     resp = GENAI.models.generate_content(
         model=model,
         contents=contents,
@@ -280,6 +290,7 @@ def gen_json(model: str, system: str, contents: List[Any], temperature: float = 
             response_mime_type="application/json",
         ),
     )
+    print(f"[GEN_JSON] Response text length: {len(resp.text)} chars")
     return parse_json_robust(resp.text)
 
 
@@ -288,7 +299,6 @@ def extract_first_image_bytes(resp: Any) -> bytes:
     Extract inline image bytes from a Gemini response.
     Handles both bytes and base64 strings.
     """
-    # response.candidates[0].content.parts
     parts = resp.candidates[0].content.parts
     for p in parts:
         if getattr(p, "inline_data", None) is not None:
@@ -320,6 +330,7 @@ def generate_gui_image_from_data(data_obj: Dict[str, Any]) -> bytes:
     Uses Gemini 2.5 Flash Image (nano-banana) to generate a UI image.
     System prompt provided by you.
     """
+    print(f"[GUI_IMAGE] Generating image from data object with keys: {list(data_obj.keys())}")
     system = (
         "You are a GUI generator. Display the following data in a generated image. "
         "The image should only show pure data. The data should not be contained in some device, "
@@ -352,7 +363,10 @@ def generate_gui_image_from_data(data_obj: Dict[str, Any]) -> bytes:
         ),
     )
     raw = extract_first_image_bytes(resp)
-    return to_jpeg_bytes(raw)
+    print(f"[GUI_IMAGE] Extracted raw image, size: {len(raw)} bytes")
+    jpeg = to_jpeg_bytes(raw)
+    print(f"[GUI_IMAGE] Converted to JPEG, size: {len(jpeg)} bytes")
+    return jpeg
 
 
 # =========================
@@ -499,10 +513,11 @@ Output MUST be plain text only (no JSON, no markdown).
 # Supervisor and state update
 # =========================
 def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any]) -> Dict[str, Any]:
+    print(f"[SUPERVISOR] Processing intent for user_id={user_id}, intent_type={proposed_intent.get('intent_type')}")
     state = read_state()
     contents = [
         types.Part.from_text(
-            json.dumps(
+            text=json.dumps(
                 {
                     "user_id": user_id,
                     "privilege": privilege,
@@ -513,28 +528,32 @@ def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any
             )
         )
     ]
-    return gen_json(TEXT_MODEL, SUPERVISOR_SYSTEM, contents, temperature=0.1, max_tokens=1800)
+    result = gen_json(TEXT_MODEL, SUPERVISOR_SYSTEM, contents, temperature=0.1, max_tokens=18000)
+    print(f"[SUPERVISOR] Decision: {result.get('decision')}, ledger_entries count: {len(result.get('ledger_entries', []))}")
+    return result
 
 
 def state_updater_apply(new_ledger_entries: List[Dict[str, Any]]) -> None:
     if not new_ledger_entries:
         return
+    print(f"[STATE_UPDATER] Applying {len(new_ledger_entries)} ledger entries")
     state = read_state()
     contents = [
         types.Part.from_text(
-            json.dumps(
+            text=json.dumps(
                 {"current_state": state, "new_ledger_entries": new_ledger_entries},
                 ensure_ascii=False,
             )
         )
     ]
-    updated = gen_json(TEXT_MODEL, STATE_UPDATER_SYSTEM, contents, temperature=0.0, max_tokens=2400)
+    updated = gen_json(TEXT_MODEL, STATE_UPDATER_SYSTEM, contents, temperature=0.0, max_tokens=24000)
     # Minimal sanity:
     if not isinstance(updated, dict) or "slots" not in updated:
         raise RuntimeError("State updater returned invalid state JSON")
     # Track applied ledger lines if present
     updated.setdefault("applied_ledger_lines", state.get("applied_ledger_lines", 0))
     write_state(updated)
+    print(f"[STATE_UPDATER] State updated, slots count: {len(updated.get('slots', []))}")
 
 
 # =========================
@@ -574,16 +593,19 @@ def ledger_watcher_loop(stop_event: threading.Event) -> None:
                         entries.append(json.loads(ln))
                     except Exception:
                         # ignore malformed lines in MVP
+                        print(f"[LEDGER_WATCHER] Skipping malformed ledger line at offset {offset}")
                         pass
 
                 if entries:
+                    print(f"[LEDGER_WATCHER] Processing {len(entries)} new ledger entries (offset {offset} -> {len(lines)})")
                     state_updater_apply(entries)
 
                 offset = len(lines)
                 save_ledger_offset(offset)
 
-        except Exception:
+        except Exception as e:
             # In MVP: swallow errors to keep server alive.
+            print(f"[LEDGER_WATCHER] Error in watcher loop: {e}")
             pass
 
         time.sleep(2)
@@ -615,7 +637,7 @@ def clerk_intake(
     parts: List[Any] = []
     parts.append(
         types.Part.from_text(
-            json.dumps(
+            text=json.dumps(
                 {
                     "request_type": request_type,
                     "user_id": user_id,
@@ -632,7 +654,7 @@ def clerk_intake(
     if annotated_jpeg:
         parts.append(types.Part.from_bytes(data=annotated_jpeg, mime_type="image/jpeg"))
 
-    return gen_json(TEXT_MODEL, CLERK_SYSTEM, parts, temperature=0.2, max_tokens=1400)
+    return gen_json(TEXT_MODEL, CLERK_SYSTEM, parts, temperature=0.2, max_tokens=14000)
 
 
 def clerk_finalize(
@@ -654,9 +676,9 @@ def clerk_finalize(
     return gen_json(
         TEXT_MODEL,
         CLERK_FINALIZE_SYSTEM,
-        [types.Part.from_text(json.dumps(payload, ensure_ascii=False))],
+        [types.Part.from_text(text=json.dumps(payload, ensure_ascii=False))],
         temperature=0.2,
-        max_tokens=1400,
+        max_tokens=14000,
     )
 
 
@@ -668,16 +690,20 @@ def update_user_summary_if_session_ended(user_id: str, existing: str, session: D
             notes.append(t["note"])
     session_notes = "\n".join(notes[-30:]).strip()
     if not session_notes:
+        print(f"[SUMMARY] No session notes to update for user_id={user_id}")
         return
+    print(f"[SUMMARY] Updating user summary for user_id={user_id}, notes count: {len(notes)}")
 
     resp = GENAI.models.generate_content(
         model=TEXT_MODEL,
         contents=[
             types.Part.from_text(
-                "existing_summary:\n"
-                + (existing or "")
-                + "\n\nsession_notes:\n"
-                + session_notes
+                text=(
+                    "existing_summary:\n"
+                    + (existing or "")
+                    + "\n\nsession_notes:\n"
+                    + session_notes
+                )
             )
         ],
         config=types.GenerateContentConfig(
@@ -688,7 +714,10 @@ def update_user_summary_if_session_ended(user_id: str, existing: str, session: D
     )
     new_summary = (resp.text or "").strip()
     if new_summary:
+        print(f"[SUMMARY] Saving updated summary for user_id={user_id}, length: {len(new_summary)} chars")
         save_user_summary(user_id, new_summary)
+    else:
+        print(f"[SUMMARY] No summary generated for user_id={user_id}")
 
 
 # =========================
@@ -702,14 +731,18 @@ _watcher_thread: Optional[threading.Thread] = None
 
 @app.on_event("startup")
 def _startup():
+    print(f"[STARTUP] Initializing backend...")
     ensure_state_exists()
+    print(f"[STARTUP] State file ensured")
     global _watcher_thread
     _watcher_thread = threading.Thread(target=ledger_watcher_loop, args=(_stop_event,), daemon=True)
     _watcher_thread.start()
+    print(f"[STARTUP] Ledger watcher thread started")
 
 
 @app.on_event("shutdown")
 def _shutdown():
+    print(f"[SHUTDOWN] Shutting down backend...")
     _stop_event.set()
 
 
@@ -721,8 +754,10 @@ def health():
 # ---- /register (unchanged except privilege="user") ----
 @app.post("/api/register")
 async def register(request: Request):
+    print(f"[REGISTER] Registration request received")
     body_bytes = await request.body()
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, body_bytes)
+    print(f"[REGISTER] Signature verified for pub_key: {pub_b64[:16]}...")
 
     try:
         data = json.loads(body_bytes.decode("utf-8") or "{}")
@@ -747,8 +782,10 @@ async def register(request: Request):
 
     token = f"tok_{uuid.uuid4().hex}"
     TOKENS[token] = pub_b64
+    user_id = USERS[pub_b64]["user_id"]
+    print(f"[REGISTER] User registered: user_id={user_id}, token={token[:16]}...")
 
-    return JSONResponse({"token": token, "user_id": USERS[pub_b64]["user_id"]})
+    return JSONResponse({"token": token, "user_id": user_id})
 
 
 def _auth_user(request: Request) -> Dict[str, str]:
@@ -764,6 +801,7 @@ def _auth_user(request: Request) -> Dict[str, str]:
 # ---- /home (new) ----
 @app.get("/api/home")
 async def home(request: Request):
+    print(f"[HOME] Home request received")
     # GET with signature based on empty body (same as earlier mock render)
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, b"")
     require_token_for_pub(dict(request.headers), pub_b64)
@@ -773,12 +811,15 @@ async def home(request: Request):
 
     user_id = user["user_id"]
     privilege = user["privilege"]
+    print(f"[HOME] Authenticated user: user_id={user_id}, privilege={privilege}")
 
     # Start a NEW session
     session = reset_session(user_id)
     summary = load_user_summary(user_id)
+    print(f"[HOME] Session reset, summary length: {len(summary)} chars")
 
     # Step 1: Clerk intake (should propose view_home intent)
+    print(f"[HOME] Calling clerk_intake...")
     clerk_first = clerk_intake(
         request_type="home",
         user_id=user_id,
@@ -790,18 +831,23 @@ async def home(request: Request):
     )
 
     proposed = clerk_first.get("proposed_intent")
+    print(f"[HOME] Clerk proposed intent: {proposed}")
     supervisor_result = {"decision": "reject", "reason": "No intent proposed", "ledger_entries": [], "result_data": {}}
 
     if isinstance(proposed, dict) and proposed.get("intent_type"):
         # Step 2: Supervisor validates and executes (may log view intent)
+        print(f"[HOME] Calling supervisor_step for intent_type={proposed.get('intent_type')}")
         supervisor_result = supervisor_step(user_id, privilege, proposed)
+        print(f"[HOME] Supervisor decision: {supervisor_result.get('decision')}, reason: {supervisor_result.get('reason')}")
 
         # Commit ledger if approve/adjust with entries
         entries = supervisor_result.get("ledger_entries") or []
         if supervisor_result.get("decision") in ("approve", "adjust") and isinstance(entries, list) and entries:
+            print(f"[HOME] Appending {len(entries)} ledger entries")
             append_ledger_lines(entries)
 
     # Step 3: Clerk finalize a user-facing response
+    print(f"[HOME] Calling clerk_finalize...")
     clerk_final = clerk_finalize(user_id, privilege, summary, clerk_first, supervisor_result, session)
 
     # Save session note
@@ -810,12 +856,16 @@ async def home(request: Request):
     )
 
     ui_data = clerk_final.get("ui_data_hint") or {"message": "No UI data returned."}
+    print(f"[HOME] Generating GUI image from ui_data...")
     jpeg = generate_gui_image_from_data(ui_data)
+    print(f"[HOME] Generated image size: {len(jpeg)} bytes")
 
     # End session summary update if requested
     if clerk_final.get("session_end") is True:
+        print(f"[HOME] Session ended, updating user summary")
         update_user_summary_if_session_ended(user_id, summary, session)
 
+    print(f"[HOME] Returning response")
     return JSONResponse({"image": b64e(jpeg), "payload": ""})
 
 
@@ -828,6 +878,7 @@ async def render_alias(request: Request):
 # ---- /submit ----
 @app.post("/api/submit")
 async def submit(request: Request):
+    print(f"[SUBMIT] Submit request received")
     body_bytes = await request.body()
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, body_bytes)
     require_token_for_pub(dict(request.headers), pub_b64)
@@ -837,6 +888,7 @@ async def submit(request: Request):
         raise HTTPException(status_code=401, detail="Unknown user (register first)")
     user_id = user["user_id"]
     privilege = user["privilege"]
+    print(f"[SUBMIT] Authenticated user: user_id={user_id}, privilege={privilege}")
 
     try:
         data = json.loads(body_bytes.decode("utf-8") or "{}")
@@ -852,13 +904,16 @@ async def submit(request: Request):
 
     try:
         annotated_jpeg = b64d(img_annot_b64)
+        print(f"[SUBMIT] Decoded annotated image, size: {len(annotated_jpeg)} bytes")
     except Exception:
         raise HTTPException(status_code=400, detail="image_annotated is not valid base64")
 
     session = get_or_create_session(user_id)
     summary = load_user_summary(user_id)
+    print(f"[SUBMIT] Session retrieved, summary length: {len(summary)} chars, free_text length: {len(free_text)}")
 
     # Step 1: Clerk intake (interpret user)
+    print(f"[SUBMIT] Calling clerk_intake...")
     clerk_first = clerk_intake(
         request_type="submit",
         user_id=user_id,
@@ -870,18 +925,23 @@ async def submit(request: Request):
     )
 
     proposed = clerk_first.get("proposed_intent")
+    print(f"[SUBMIT] Clerk proposed intent: {proposed}")
     supervisor_result = {"decision": "reject", "reason": "No intent proposed", "ledger_entries": [], "result_data": {}}
 
     if isinstance(proposed, dict) and proposed.get("intent_type"):
         # Step 2: Supervisor validates/executes
+        print(f"[SUBMIT] Calling supervisor_step for intent_type={proposed.get('intent_type')}")
         supervisor_result = supervisor_step(user_id, privilege, proposed)
+        print(f"[SUBMIT] Supervisor decision: {supervisor_result.get('decision')}, reason: {supervisor_result.get('reason')}")
 
         # If approved, append ledger (execution)
         entries = supervisor_result.get("ledger_entries") or []
         if supervisor_result.get("decision") in ("approve", "adjust") and isinstance(entries, list) and entries:
+            print(f"[SUBMIT] Appending {len(entries)} ledger entries")
             append_ledger_lines(entries)
 
     # Step 3: Clerk final response
+    print(f"[SUBMIT] Calling clerk_finalize...")
     clerk_final = clerk_finalize(user_id, privilege, summary, clerk_first, supervisor_result, session)
 
     # Save session note
@@ -890,10 +950,14 @@ async def submit(request: Request):
     )
 
     ui_data = clerk_final.get("ui_data_hint") or {"message": "No UI data returned."}
+    print(f"[SUBMIT] Generating GUI image from ui_data...")
     jpeg = generate_gui_image_from_data(ui_data)
+    print(f"[SUBMIT] Generated image size: {len(jpeg)} bytes")
 
     # Update habit summary if session ends
     if clerk_final.get("session_end") is True:
+        print(f"[SUBMIT] Session ended, updating user summary")
         update_user_summary_if_session_ended(user_id, summary, session)
 
+    print(f"[SUBMIT] Returning response")
     return JSONResponse({"image": b64e(jpeg), "payload": ""})

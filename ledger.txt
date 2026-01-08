@@ -1,0 +1,6 @@
+{"ts_unix": 1767864010, "event_id": "event_1707864010_1", "user_id": "user_4548ca2174", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767865608, "event_id": "event_1", "user_id": "user_4548ca2174", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767865907, "event_id": "event_1", "user_id": "user_f73561b073", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767866174, "event_id": "event_1", "user_id": "user_92f4e37b31", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767866454, "event_id": "event_654321", "user_id": "user_ae11565ad1", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}
+{"ts_unix": 1767866618, "event_id": "event_654321", "user_id": "user_072bd90b49", "privilege": "user", "action": "view_home", "details": {"note": "User viewed home screen."}}

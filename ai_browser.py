@@ -403,6 +403,7 @@ class MainWindow(QMainWindow):
 
         top = QHBoxLayout()
         self.domain_input = QLineEdit()
+        self.domain_input.setText("http://localhost:8000")
         self.domain_input.setPlaceholderText("example.com or https://example.com")
         self.go_btn = QPushButton("Go")
         top.addWidget(self.domain_input, 1)

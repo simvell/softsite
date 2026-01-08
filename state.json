@@ -1,0 +1,506 @@
+{
+  "version": 1,
+  "business_rules_hint": {
+    "slot_minutes": 180,
+    "rooms": [
+      {
+        "room_id": "laundry_room_1",
+        "name": "Laundry Room"
+      }
+    ]
+  },
+  "slots": [
+    {
+      "slot_id": "slot_20260108_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-08T07:00:00",
+      "end_local": "2026-01-08T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260108_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-08T10:00:00",
+      "end_local": "2026-01-08T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260108_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-08T13:00:00",
+      "end_local": "2026-01-08T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260108_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-08T16:00:00",
+      "end_local": "2026-01-08T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260108_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-08T19:00:00",
+      "end_local": "2026-01-08T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260109_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-09T07:00:00",
+      "end_local": "2026-01-09T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260109_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-09T10:00:00",
+      "end_local": "2026-01-09T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260109_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-09T13:00:00",
+      "end_local": "2026-01-09T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260109_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-09T16:00:00",
+      "end_local": "2026-01-09T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260109_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-09T19:00:00",
+      "end_local": "2026-01-09T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260110_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-10T07:00:00",
+      "end_local": "2026-01-10T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260110_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-10T10:00:00",
+      "end_local": "2026-01-10T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260110_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-10T13:00:00",
+      "end_local": "2026-01-10T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260110_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-10T16:00:00",
+      "end_local": "2026-01-10T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260110_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-10T19:00:00",
+      "end_local": "2026-01-10T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260111_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-11T07:00:00",
+      "end_local": "2026-01-11T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260111_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-11T10:00:00",
+      "end_local": "2026-01-11T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260111_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-11T13:00:00",
+      "end_local": "2026-01-11T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260111_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-11T16:00:00",
+      "end_local": "2026-01-11T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260111_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-11T19:00:00",
+      "end_local": "2026-01-11T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260112_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-12T07:00:00",
+      "end_local": "2026-01-12T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260112_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-12T10:00:00",
+      "end_local": "2026-01-12T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260112_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-12T13:00:00",
+      "end_local": "2026-01-12T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260112_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-12T16:00:00",
+      "end_local": "2026-01-12T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260112_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-12T19:00:00",
+      "end_local": "2026-01-12T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260113_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-13T07:00:00",
+      "end_local": "2026-01-13T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260113_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-13T10:00:00",
+      "end_local": "2026-01-13T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260113_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-13T13:00:00",
+      "end_local": "2026-01-13T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260113_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-13T16:00:00",
+      "end_local": "2026-01-13T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260113_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-13T19:00:00",
+      "end_local": "2026-01-13T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260114_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-14T07:00:00",
+      "end_local": "2026-01-14T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260114_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-14T10:00:00",
+      "end_local": "2026-01-14T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260114_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-14T13:00:00",
+      "end_local": "2026-01-14T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260114_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-14T16:00:00",
+      "end_local": "2026-01-14T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260114_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-14T19:00:00",
+      "end_local": "2026-01-14T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260115_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-15T07:00:00",
+      "end_local": "2026-01-15T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260115_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-15T10:00:00",
+      "end_local": "2026-01-15T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260115_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-15T13:00:00",
+      "end_local": "2026-01-15T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260115_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-15T16:00:00",
+      "end_local": "2026-01-15T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260115_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-15T19:00:00",
+      "end_local": "2026-01-15T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260116_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-16T07:00:00",
+      "end_local": "2026-01-16T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260116_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-16T10:00:00",
+      "end_local": "2026-01-16T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260116_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-16T13:00:00",
+      "end_local": "2026-01-16T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260116_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-16T16:00:00",
+      "end_local": "2026-01-16T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260116_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-16T19:00:00",
+      "end_local": "2026-01-16T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260117_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-17T07:00:00",
+      "end_local": "2026-01-17T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260117_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-17T10:00:00",
+      "end_local": "2026-01-17T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260117_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-17T13:00:00",
+      "end_local": "2026-01-17T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260117_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-17T16:00:00",
+      "end_local": "2026-01-17T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260117_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-17T19:00:00",
+      "end_local": "2026-01-17T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260118_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-18T07:00:00",
+      "end_local": "2026-01-18T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260118_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-18T10:00:00",
+      "end_local": "2026-01-18T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260118_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-18T13:00:00",
+      "end_local": "2026-01-18T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260118_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-18T16:00:00",
+      "end_local": "2026-01-18T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260118_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-18T19:00:00",
+      "end_local": "2026-01-18T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260119_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-19T07:00:00",
+      "end_local": "2026-01-19T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260119_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-19T10:00:00",
+      "end_local": "2026-01-19T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260119_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-19T13:00:00",
+      "end_local": "2026-01-19T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260119_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-19T16:00:00",
+      "end_local": "2026-01-19T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260119_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-19T19:00:00",
+      "end_local": "2026-01-19T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260120_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-20T07:00:00",
+      "end_local": "2026-01-20T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260120_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-20T10:00:00",
+      "end_local": "2026-01-20T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260120_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-20T13:00:00",
+      "end_local": "2026-01-20T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260120_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-20T16:00:00",
+      "end_local": "2026-01-20T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260120_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-20T19:00:00",
+      "end_local": "2026-01-20T22:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260121_0700",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-21T07:00:00",
+      "end_local": "2026-01-21T10:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260121_1000",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-21T10:00:00",
+      "end_local": "2026-01-21T13:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260121_1300",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-21T13:00:00",
+      "end_local": "2026-01-21T16:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260121_1600",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-21T16:00:00",
+      "end_local": "2026-01-21T19:00:00",
+      "booked_by_user_id": null
+    },
+    {
+      "slot_id": "slot_20260121_1900",
+      "room_id": "laundry_room_1",
+      "start_local": "2026-01-21T19:00:00",
+      "end_local": "2026-01-21T22:00:00",
+      "booked_by_user_id": null
+    }
+  ],
+  "last_updated_unix": 1767866906,
+  "applied_ledger_lines": 6
+}
