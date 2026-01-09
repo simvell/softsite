@@ -162,12 +162,10 @@ class ImageCanvas(QWidget):
 
         self._font = QFont("Arial", 18)
 
-    def set_image_from_jpeg_bytes(self, jpeg: bytes):
-        img = QImage.fromData(jpeg, "JPG")
+    def set_image_from_png_bytes(self, png: bytes):
+        img = QImage.fromData(png, "PNG")
         if img.isNull():
-            img = QImage.fromData(jpeg, "JPEG")
-        if img.isNull():
-            raise ValueError("Invalid JPEG data")
+            raise ValueError("Invalid PNG data")
         self.base_image = img
         self.pings.clear()
         self.text_items.clear()
@@ -320,10 +318,11 @@ class ImageCanvas(QWidget):
             # baseline adjustment
             p.drawText(wp.x(), wp.y() + fm.ascent(), item.text)
 
-    def annotated_jpeg_bytes(self) -> bytes:
-        """Render overlays onto a copy of base image and return JPEG bytes."""
+    def annotated_png_bytes(self) -> bytes:
+        """Render overlays onto a copy of base image and return PNG bytes."""
         if not self.base_image:
             return b""
+
         img = self.base_image.copy()
         painter = QPainter(img)
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -335,33 +334,35 @@ class ImageCanvas(QWidget):
             painter.setPen(pen)
             radius = 18
             painter.drawEllipse(ping.pos, radius, radius)
-            painter.drawLine(ping.pos.x() - radius - 8, ping.pos.y(), ping.pos.x() + radius + 8, ping.pos.y())
-            painter.drawLine(ping.pos.x(), ping.pos.y() - radius - 8, ping.pos.x(), ping.pos.y() + radius + 8)
+            painter.drawLine(ping.pos.x() - radius - 8, ping.pos.y(),
+                            ping.pos.x() + radius + 8, ping.pos.y())
+            painter.drawLine(ping.pos.x(), ping.pos.y() - radius - 8,
+                            ping.pos.x(), ping.pos.y() + radius + 8)
 
         for item in self.text_items:
             painter.setPen(QPen(item.color, 4))
-            painter.drawText(item.anchor.x(), item.anchor.y() + fm.ascent(), item.text)
+            painter.drawText(item.anchor.x(),
+                            item.anchor.y() + fm.ascent(),
+                            item.text)
 
         painter.end()
-
-        # Encode to JPEG
         from PySide6.QtCore import QBuffer, QByteArray
         ba = QByteArray()
         buf = QBuffer(ba)
         buf.open(QBuffer.WriteOnly)
-        img.save(buf, "JPG", quality=90)
+        img.save(buf, "PNG")   # ← PNG (no quality param)
         return bytes(ba)
 
-    def original_jpeg_bytes(self) -> bytes:
+    def original_png_bytes(self) -> bytes:
         if not self.base_image:
             return b""
+
         from PySide6.QtCore import QBuffer, QByteArray
         ba = QByteArray()
         buf = QBuffer(ba)
         buf.open(QBuffer.WriteOnly)
-        self.base_image.save(buf, "JPG", quality=90)
+        self.base_image.save(buf, "PNG")
         return bytes(ba)
-
 
 class WorkerSignals(QObject):
     ok = Signal(object)
@@ -385,7 +386,7 @@ class NetworkTask(QRunnable):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("AI App Browser (JPEG + Text)")
+        self.setWindowTitle("AI App Browser (PNG + Text)")
         self.resize(1000, 720)
 
         self.sessions = SessionStoreMemory()
@@ -451,8 +452,8 @@ class MainWindow(QMainWindow):
 
     def _on_home_ok(self, data: dict):
         try:
-            jpeg = _unb64(data["image"])
-            self.canvas.set_image_from_jpeg_bytes(jpeg)
+            png = _unb64(data["image"])
+            self.canvas.set_image_from_png_bytes(png)
             self.last_payload_text = data.get("payload", "")
         except Exception as e:
             self._show_error(f"Bad home payload: {e}")
@@ -462,8 +463,8 @@ class MainWindow(QMainWindow):
         if not domain or not self.canvas.base_image:
             return
 
-        original = self.canvas.original_jpeg_bytes()
-        annotated = self.canvas.annotated_jpeg_bytes()
+        original = self.canvas.original_png_bytes()
+        annotated = self.canvas.annotated_png_bytes()
         text = self.text_input.toPlainText()
 
         payload = {

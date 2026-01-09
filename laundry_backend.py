@@ -49,27 +49,12 @@ SESSIONS: Dict[str, Dict[str, Any]] = {}  # user_id -> session dict
 LEDGER_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 
-
-# =========================
-# GenAI client setup (Vertex express mode w/ API key)
-# =========================
-if not API_KEY_FILE.exists():
-    raise RuntimeError(
-        f"Missing {API_KEY_FILE.name}. Create it next to laundry_backend.py with your Vertex AI API key."
-    )
-
 API_KEY = API_KEY_FILE.read_text("utf-8").strip()
-if not API_KEY:
-    raise RuntimeError(f"{API_KEY_FILE.name} is empty.")
 
-# Vertex AI in express mode
 GENAI = genai.Client(vertexai=True, api_key=API_KEY)  # :contentReference[oaicite:2]{index=2}
 
-
-# Models
 TEXT_MODEL = "gemini-3-flash-preview"
 IMAGE_MODEL = "gemini-2.5-flash-image"  # nano-banana :contentReference[oaicite:3]{index=3}
-
 
 # =========================
 # Utilities
@@ -332,13 +317,13 @@ def extract_first_image_bytes(resp: Any) -> bytes:
                     pass
     raise ValueError("No inline image data in response")
 
-
-def to_jpeg_bytes(img_bytes: bytes) -> bytes:
-    im = Image.open(BytesIO(img_bytes)).convert("RGB")
+def to_png_bytes(img_bytes: bytes) -> bytes:
+    im = Image.open(BytesIO(img_bytes))
+    if im.mode not in ("RGB", "RGBA"):
+        im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
     buf = BytesIO()
-    im.save(buf, format="JPEG", quality=90)
+    im.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
-
 
 def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Optional[Dict[str, Any]] = None) -> bytes:
     print(f"[GUI_IMAGE] Generating image from result_data with keys: {list(result_data.keys())}")
@@ -351,7 +336,6 @@ def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Opti
         "the entire image should just be pure informational."
     )
 
-    # Build the combined data structure
     combined_data = {
         "data": result_data,
     }
@@ -361,7 +345,6 @@ def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Opti
         if ui_data_hint.get("messages"):
             combined_data["messages"] = ui_data_hint["messages"]
 
-    # Keep it legible & deterministic-ish
     prompt = (
         "Render the 'data' object as a clean, high-contrast, readable information layout.\n"
         "Apply the display_instructions and personalization hints if provided.\n"
@@ -383,7 +366,6 @@ def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Opti
         contents=[prompt],
         config=types.GenerateContentConfig(
             system_instruction=system,
-            # Ask for image output explicitly
             response_modalities=["Image"],
             image_config=types.ImageConfig(aspect_ratio="4:3"),
             temperature=0.0,
@@ -393,17 +375,15 @@ def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Opti
     elapsed_time = time.time() - start_time
     print(f"[GUI_IMAGE] GenAI image generation took {elapsed_time:.2f}s")
     raw = extract_first_image_bytes(resp)
-    print(f"[GUI_IMAGE] Extracted raw image, size: {len(raw)} bytes")
-    jpeg = to_jpeg_bytes(raw)
-    print(f"[GUI_IMAGE] Converted to JPEG, size: {len(jpeg)} bytes")
-    return jpeg
+    png = to_png_bytes(raw)
+    return png
 
 # =========================
 # Prompts (rules in prompts, not code)
 # =========================
 CLERK_SYSTEM = """
 You are "Clerk", the front desk agent for a laundry room booking site.
-The UI is JPEG-only; the user can click and type on the image, and can also type in a free text field.
+The UI is PNG-only; the user can click and type on the image, and can also type in a free text field.
 
 You MUST NOT read or write any server state directly (slots, bookings, other users, etc.).
 The only persistent file you can rely on is the user's habit summary, which you are given as text.
@@ -450,7 +430,7 @@ Your job:
    - If invalid: reject with reason, and provide result_data containing the rejection message and relevant context.
    - If valid: approve (or adjust) and return:
      - ledger_entries: JSON lines to append to ledger.txt (this is the official executed record)
-     - result_data: a data-only structure containing the information to display (home view, slot table, confirmations, etc.). This will be displayed as a JPEG image, so it should be a simple data-only structure. The Clerk will add personalization instructions, but you provide the core data.
+     - result_data: a data-only structure containing the information to display (home view, slot table, confirmations, etc.). This will be displayed as a PNG image, so it should be a simple data-only structure. The Clerk will add personalization instructions, but you provide the core data. Keep this data simple and minimal, only include data that is necessary to display the information, no metadata or other details that the user doesn't need to know.
 
 Privilege rules (privilege="user"):
 - User can view the public slot schedule.
@@ -678,7 +658,7 @@ def reset_session(user_id: str) -> Dict[str, Any]:
     SESSIONS[user_id] = {"started_unix": int(time.time()), "turns": []}
     return SESSIONS[user_id]
 
-def clerk_intake(request_type: str, user_id: str, privilege: str, user_summary: str, annotated_jpeg: Optional[bytes], free_text: str, session: Dict[str, Any],) -> Dict[str, Any]:
+def clerk_intake(request_type: str, user_id: str, privilege: str, user_summary: str, annotated_png: Optional[bytes], free_text: str, session: Dict[str, Any],) -> Dict[str, Any]:
     parts: List[Any] = []
     parts.append(
         types.Part.from_text(
@@ -696,8 +676,8 @@ def clerk_intake(request_type: str, user_id: str, privilege: str, user_summary: 
             )
         )
     )
-    if annotated_jpeg:
-        parts.append(types.Part.from_bytes(data=annotated_jpeg, mime_type="image/jpeg"))
+    if annotated_png:
+        parts.append(types.Part.from_bytes(data=annotated_png, mime_type="image/png"))
     return gen_json(TEXT_MODEL, "clerk", parts, temperature=0.2, max_tokens=14000)
 
 def clerk_finalize(user_id: str, privilege: str, user_summary: str, clerk_first: Dict[str, Any], supervisor_result: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
@@ -711,13 +691,7 @@ def clerk_finalize(user_id: str, privilege: str, user_summary: str, clerk_first:
         "unapplied_ledger_entries": unapplied_entries,
         "session_turns_tail": session.get("turns", [])[-6:],
     }
-    return gen_json(
-        TEXT_MODEL,
-        "clerk_finalizer",
-        [types.Part.from_text(text=json.dumps(payload, ensure_ascii=False))],
-        temperature=0.2,
-        max_tokens=14000,
-    )
+    return gen_json(TEXT_MODEL, "clerk_finalizer", [types.Part.from_text(text=json.dumps(payload, ensure_ascii=False))], temperature=0.2, max_tokens=14000)
 
 def update_user_summary_if_session_ended(user_id: str, existing: str, session: Dict[str, Any]) -> None:
     notes = []
@@ -766,14 +740,12 @@ app = FastAPI(title="Laundry LLM Backend (Clerk/Supervisor/Ledger)")
 _stop_event = threading.Event()
 _watcher_thread: Optional[threading.Thread] = None
 
-
 @app.on_event("startup")
 def _startup():
     ensure_state_exists()
     global _watcher_thread
     _watcher_thread = threading.Thread(target=ledger_watcher_loop, args=(_stop_event,), daemon=True)
     #_watcher_thread.start()
-
 
 @app.on_event("shutdown")
 def _shutdown():
@@ -805,7 +777,7 @@ async def register(request: Request):
             "created_at": int(time.time()),
             "device_name": data.get("device_name"),
             "client_version": data.get("client_version"),
-            "privilege": "user",  # NEW
+            "privilege": "user",
         }
 
     token = f"tok_{uuid.uuid4().hex}"
@@ -842,7 +814,7 @@ async def home(request: Request):
     print(f"[HOME] Session reset, summary length: {len(summary)} chars")
 
     print(f"[HOME] Calling clerk_intake...")
-    clerk_first = clerk_intake(request_type="home", user_id=user_id, privilege=privilege, user_summary=summary, annotated_jpeg=None, free_text="", session=session)
+    clerk_first = clerk_intake(request_type="home", user_id=user_id, privilege=privilege, user_summary=summary, annotated_png=None, free_text="", session=session)
 
     proposed = clerk_first.get("proposed_intent")
     print(f"[HOME] Clerk proposed intent: {proposed}")
@@ -866,15 +838,15 @@ async def home(request: Request):
     result_data = supervisor_result.get("result_data") or {}
     ui_data_hint = clerk_final.get("ui_data_hint")
     print(f"[HOME] Generating GUI image from result_data + ui_data_hint...")
-    jpeg = generate_gui_image_from_data(result_data, ui_data_hint)
-    print(f"[HOME] Generated image size: {len(jpeg)} bytes")
+    png = generate_gui_image_from_data(result_data, ui_data_hint)
+    print(f"[HOME] Generated image size: {len(png)} bytes")
 
     if clerk_final.get("session_end") is True:
         print(f"[HOME] Session ended, updating user summary")
         update_user_summary_if_session_ended(user_id, summary, session)
 
     print(f"[HOME] Returning response")
-    return JSONResponse({"image": b64e(jpeg), "payload": ""})
+    return JSONResponse({"image": b64e(png), "payload": ""})
 
 # ---- /submit ----
 @app.post("/api/submit")
@@ -903,8 +875,8 @@ async def submit(request: Request):
         raise HTTPException(status_code=400, detail="Missing image_annotated")
 
     try:
-        annotated_jpeg = b64d(img_annot_b64)
-        print(f"[SUBMIT] Decoded annotated image, size: {len(annotated_jpeg)} bytes")
+        annotate_png = b64d(img_annot_b64)
+        print(f"[SUBMIT] Decoded annotated image, size: {len(annotate_png)} bytes")
     except Exception:
         raise HTTPException(status_code=400, detail="image_annotated is not valid base64")
 
@@ -913,44 +885,36 @@ async def submit(request: Request):
     print(f"[SUBMIT] Session retrieved, summary length: {len(summary)} chars, free_text length: {len(free_text)}")
 
     print(f"[SUBMIT] Calling clerk_intake...")
-    clerk_first = clerk_intake(request_type="submit", user_id=user_id, privilege=privilege, user_summary=summary, annotated_jpeg=annotated_jpeg, free_text=free_text, session=session)
+    clerk_first = clerk_intake(request_type="submit", user_id=user_id, privilege=privilege, user_summary=summary, annotated_png=annotate_png, free_text=free_text, session=session)
 
     proposed = clerk_first.get("proposed_intent")
     print(f"[SUBMIT] Clerk proposed intent: {proposed}")
     supervisor_result = {"decision": "reject", "reason": "No intent proposed", "ledger_entries": [], "result_data": {}}
 
     if isinstance(proposed, dict) and proposed.get("intent_type"):
-        # Step 2: Supervisor validates/executes
         print(f"[SUBMIT] Calling supervisor_step for intent_type={proposed.get('intent_type')}")
         supervisor_result = supervisor_step(user_id, privilege, proposed)
         print(f"[SUBMIT] Supervisor decision: {supervisor_result.get('decision')}, reason: {supervisor_result.get('reason')}")
 
-        # If approved, append ledger (execution)
         entries = supervisor_result.get("ledger_entries") or []
         if supervisor_result.get("decision") in ("approve", "adjust") and isinstance(entries, list) and entries:
             print(f"[SUBMIT] Appending {len(entries)} ledger entries")
             append_ledger_lines(entries)
 
-    # Step 3: Clerk final response
     print(f"[SUBMIT] Calling clerk_finalize...")
     clerk_final = clerk_finalize(user_id, privilege, summary, clerk_first, supervisor_result, session)
 
-    # Save session note
-    session["turns"].append(
-        {"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()}
-    )
+    session["turns"].append({"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()})
 
-    # Combine supervisor's result_data with clerk's ui_data_hint instructions
     result_data = supervisor_result.get("result_data") or {}
     ui_data_hint = clerk_final.get("ui_data_hint")
     print(f"[SUBMIT] Generating GUI image from result_data + ui_data_hint...")
-    jpeg = generate_gui_image_from_data(result_data, ui_data_hint)
-    print(f"[SUBMIT] Generated image size: {len(jpeg)} bytes")
+    png = generate_gui_image_from_data(result_data, ui_data_hint)
+    print(f"[SUBMIT] Generated image size: {len(png)} bytes")
 
-    # Update habit summary if session ends
     if clerk_final.get("session_end") is True:
         print(f"[SUBMIT] Session ended, updating user summary")
         update_user_summary_if_session_ended(user_id, summary, session)
 
     print(f"[SUBMIT] Returning response")
-    return JSONResponse({"image": b64e(jpeg), "payload": ""})
+    return JSONResponse({"image": b64e(png), "payload": ""})
