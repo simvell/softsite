@@ -35,7 +35,6 @@ STATE_FILE = BASE_DIR / "state.json"
 # (Optional) persisted offset so state updater can resume smoothly after restart
 LEDGER_OFFSET_FILE = BASE_DIR / ".ledger_offset"
 
-
 # =========================
 # In-memory "DB" (MVP)
 # =========================
@@ -78,25 +77,20 @@ IMAGE_MODEL = "gemini-2.5-flash-image"  # nano-banana :contentReference[oaicite:
 def b64e(b: bytes) -> str:
     return base64.b64encode(b).decode("ascii")
 
-
 def b64d(s: str) -> bytes:
     return base64.b64decode(s.encode("ascii"))
 
-
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
 
 def purge_replay_cache(now: int, ttl_seconds: int = 600) -> None:
     dead = [rid for rid, ts in REPLAY_CACHE.items() if now - ts > ttl_seconds]
     for rid in dead:
         REPLAY_CACHE.pop(rid, None)
 
-
 def canonical_string(method: str, path: str, ts: str, rid: str, body_bytes: bytes) -> bytes:
     body_hash = sha256_hex(body_bytes)
     return f"{method.upper()}\n{path}\n{ts}\n{rid}\n{body_hash}".encode("utf-8")
-
 
 def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes: bytes) -> str:
     """
@@ -144,7 +138,6 @@ def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes
 
     return pub_b64
 
-
 def require_token_for_pub(headers: Dict[str, str], pub_b64: str) -> str:
     auth = headers.get("authorization")
     if not auth or not auth.lower().startswith("bearer "):
@@ -157,24 +150,17 @@ def require_token_for_pub(headers: Dict[str, str], pub_b64: str) -> str:
         raise HTTPException(status_code=401, detail="Token not bound to this public key")
     return token
 
-
 def load_user_summary(user_id: str) -> str:
     p = USER_SUMMARY_DIR / f"{user_id}.txt"
     if not p.exists():
         return ""
     return p.read_text("utf-8", errors="ignore").strip()
 
-
 def save_user_summary(user_id: str, summary: str) -> None:
     p = USER_SUMMARY_DIR / f"{user_id}.txt"
     p.write_text(summary.strip() + "\n", "utf-8")
 
-
 def ensure_state_exists() -> None:
-    """
-    Minimal code: create a simple schedule (3h slots) if state.json is missing.
-    Business rules are enforced by Supervisor prompt (not hardcoded checks).
-    """
     with STATE_LOCK:
         if STATE_FILE.exists():
             return
@@ -223,15 +209,12 @@ def ensure_state_exists() -> None:
         }
         STATE_FILE.write_text(json.dumps(state, indent=2), "utf-8")
 
-
 def read_state() -> Dict[str, Any]:
     ensure_state_exists()
     with STATE_LOCK:
         return json.loads(STATE_FILE.read_text("utf-8"))
 
-
 def read_all_ledger_entries() -> List[Dict[str, Any]]:
-    """Read all ledger entries with their ordinals."""
     with LEDGER_LOCK:
         if not LEDGER_FILE.exists():
             return []
@@ -249,9 +232,7 @@ def read_all_ledger_entries() -> List[Dict[str, Any]]:
                 pass
         return entries
 
-
 def get_unapplied_ledger_entries() -> List[Dict[str, Any]]:
-    """Get all ledger entries that haven't been applied to the state yet."""
     state = read_state()
     applied_count = state.get("applied_ledger_lines", 0)
     all_entries = read_all_ledger_entries()
@@ -262,15 +243,12 @@ def get_unapplied_ledger_entries() -> List[Dict[str, Any]]:
     unapplied.sort(key=lambda e: e.get("ordinal", 0))
     return unapplied
 
-
 def write_state(new_state: Dict[str, Any]) -> None:
     with STATE_LOCK:
         new_state["last_updated_unix"] = int(time.time())
         STATE_FILE.write_text(json.dumps(new_state, indent=2), "utf-8")
 
-
 def get_next_ledger_ordinal() -> int:
-    """Get the next ordinal number for a ledger entry. Must be called with LEDGER_LOCK held."""
     if not LEDGER_FILE.exists():
         return 1
     lines = LEDGER_FILE.read_text("utf-8").splitlines()
@@ -287,7 +265,6 @@ def get_next_ledger_ordinal() -> int:
         except Exception:
             pass
     return max_ordinal + 1
-
 
 def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
     if not lines:
@@ -311,11 +288,7 @@ def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
                 f.write(json.dumps(obj, ensure_ascii=False) + "\n")
     print(f"[LEDGER] Ledger append complete")
 
-
 def parse_json_robust(text: str) -> Any:
-    """
-    Robust-ish JSON parse (kept short on purpose).
-    """
     text = (text or "").strip()
     if not text:
         raise ValueError("Empty model response")
@@ -343,7 +316,6 @@ def parse_json_robust(text: str) -> Any:
         text = text[: end + 1]
 
     return json.loads(text)
-
 
 def gen_json(model: str, system: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 12000) -> Any:
     # Identify component from system prompt
@@ -375,12 +347,7 @@ def gen_json(model: str, system: str, contents: List[Any], temperature: float = 
     print(f"[GEN_JSON {component}] Response text length: {len(resp.text)} chars, took {elapsed_time:.2f}s")
     return parse_json_robust(resp.text)
 
-
 def extract_first_image_bytes(resp: Any) -> bytes:
-    """
-    Extract inline image bytes from a Gemini response.
-    Handles both bytes and base64 strings.
-    """
     parts = resp.candidates[0].content.parts
     for p in parts:
         if getattr(p, "inline_data", None) is not None:
@@ -397,10 +364,6 @@ def extract_first_image_bytes(resp: Any) -> bytes:
 
 
 def to_jpeg_bytes(img_bytes: bytes) -> bytes:
-    """
-    Nano-banana often returns PNG; your client expects JPEG.
-    Convert to JPEG (minimal glue, still 'nano-banana' for generation).
-    """
     im = Image.open(BytesIO(img_bytes)).convert("RGB")
     buf = BytesIO()
     im.save(buf, format="JPEG", quality=90)
@@ -408,10 +371,6 @@ def to_jpeg_bytes(img_bytes: bytes) -> bytes:
 
 
 def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Optional[Dict[str, Any]] = None) -> bytes:
-    """
-    Uses Gemini 2.5 Flash Image (nano-banana) to generate a UI image.
-    Combines supervisor's result_data with clerk's ui_data_hint instructions.
-    """
     print(f"[GUI_IMAGE] Generating image from result_data with keys: {list(result_data.keys())}")
     if ui_data_hint:
         print(f"[GUI_IMAGE] Applying ui_data_hint with keys: {list(ui_data_hint.keys())}")
@@ -469,7 +428,6 @@ def generate_gui_image_from_data(result_data: Dict[str, Any], ui_data_hint: Opti
     print(f"[GUI_IMAGE] Converted to JPEG, size: {len(jpeg)} bytes")
     return jpeg
 
-
 # =========================
 # Prompts (rules in prompts, not code)
 # =========================
@@ -504,7 +462,6 @@ Guidance:
 - If the user pings a slot visually, still ask them to confirm by slot_id (since click position is ambiguous).
 - Keep UI data pure and minimal.
 """.strip()
-
 
 SUPERVISOR_SYSTEM = """
 You are "Supervisor", a strict validator+executor for a laundry room booking site.
@@ -560,7 +517,6 @@ Ledger entry schema (keep consistent):
 }
 """.strip()
 
-
 CLERK_FINALIZE_SYSTEM = """
 You are "Clerk" again. You will be given:
 - user_id, privilege, user_habit_summary
@@ -592,7 +548,6 @@ Output MUST be JSON with these keys:
 The ui_data_hint should NOT duplicate result_data. Instead, it should provide instructions for how to present result_data in a personalized way.
 """.strip()
 
-
 STATE_UPDATER_SYSTEM = """
 You are an isolated "State Updater" agent.
 
@@ -610,7 +565,6 @@ Return the full updated state JSON.
 Output MUST be valid JSON only.
 """.strip()
 
-
 SUMMARY_UPDATER_SYSTEM = """
 You are a user habit summarizer for a laundry booking app.
 
@@ -627,7 +581,6 @@ Update the summary to be ~200 words or less, focused on habits and preferences:
 Do not include sensitive data. Do not include other users.
 Output MUST be plain text only (no JSON, no markdown).
 """.strip()
-
 
 # =========================
 # Supervisor and state update
@@ -654,7 +607,6 @@ def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any
     result = gen_json(TEXT_MODEL, SUPERVISOR_SYSTEM, contents, temperature=0.1, max_tokens=18000)
     print(f"[SUPERVISOR] Decision: {result.get('decision')}, ledger_entries count: {len(result.get('ledger_entries', []))}")
     return result
-
 
 def state_updater_apply(new_ledger_entries: List[Dict[str, Any]]) -> None:
     if not new_ledger_entries:
@@ -683,7 +635,6 @@ def state_updater_apply(new_ledger_entries: List[Dict[str, Any]]) -> None:
     write_state(updated)
     print(f"[STATE_UPDATER] State updated, slots count: {len(updated.get('slots', []))}, applied_ledger_lines: {max_ordinal}")
 
-
 # =========================
 # Background ledger watcher
 # =========================
@@ -693,10 +644,8 @@ def load_ledger_offset() -> int:
     except Exception:
         return 0
 
-
 def save_ledger_offset(n: int) -> None:
     LEDGER_OFFSET_FILE.write_text(str(n), "utf-8")
-
 
 def ledger_watcher_loop(stop_event: threading.Event) -> None:
     LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -738,7 +687,6 @@ def ledger_watcher_loop(stop_event: threading.Event) -> None:
 
         time.sleep(2)
 
-
 # =========================
 # Clerk steps
 # =========================
@@ -747,11 +695,9 @@ def get_or_create_session(user_id: str) -> Dict[str, Any]:
         SESSIONS[user_id] = {"started_unix": int(time.time()), "turns": []}
     return SESSIONS[user_id]
 
-
 def reset_session(user_id: str) -> Dict[str, Any]:
     SESSIONS[user_id] = {"started_unix": int(time.time()), "turns": []}
     return SESSIONS[user_id]
-
 
 def clerk_intake(
     request_type: str,
@@ -783,15 +729,7 @@ def clerk_intake(
         parts.append(types.Part.from_bytes(data=annotated_jpeg, mime_type="image/jpeg"))
     return gen_json(TEXT_MODEL, CLERK_SYSTEM, parts, temperature=0.2, max_tokens=14000)
 
-
-def clerk_finalize(
-    user_id: str,
-    privilege: str,
-    user_summary: str,
-    clerk_first: Dict[str, Any],
-    supervisor_result: Dict[str, Any],
-    session: Dict[str, Any],
-) -> Dict[str, Any]:
+def clerk_finalize(user_id: str, privilege: str, user_summary: str, clerk_first: Dict[str, Any], supervisor_result: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
     unapplied_entries = get_unapplied_ledger_entries()
     payload = {
         "user_id": user_id,
@@ -850,7 +788,6 @@ def update_user_summary_if_session_ended(user_id: str, existing: str, session: D
     else:
         print(f"[SUMMARY] No summary generated for user_id={user_id}")
 
-
 # =========================
 # FastAPI app
 # =========================
@@ -862,25 +799,16 @@ _watcher_thread: Optional[threading.Thread] = None
 
 @app.on_event("startup")
 def _startup():
-    print(f"[STARTUP] Initializing backend...")
     ensure_state_exists()
-    print(f"[STARTUP] State file ensured")
     global _watcher_thread
     _watcher_thread = threading.Thread(target=ledger_watcher_loop, args=(_stop_event,), daemon=True)
     #_watcher_thread.start()
-    print(f"[STARTUP] Ledger watcher thread started")
 
 
 @app.on_event("shutdown")
 def _shutdown():
     print(f"[SHUTDOWN] Shutting down backend...")
     _stop_event.set()
-
-
-@app.get("/health")
-def health():
-    return {"ok": True}
-
 
 # ---- /register (unchanged except privilege="user") ----
 @app.post("/api/register")
@@ -918,7 +846,6 @@ async def register(request: Request):
 
     return JSONResponse({"token": token, "user_id": user_id})
 
-
 def _auth_user(request: Request) -> Dict[str, str]:
     body_bytes = b""  # body is handled by endpoint when needed
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, body_bytes)
@@ -927,7 +854,6 @@ def _auth_user(request: Request) -> Dict[str, str]:
     if not user:
         raise HTTPException(status_code=401, detail="Unknown user (register first)")
     return {"pub_b64": pub_b64, "user_id": user["user_id"], "privilege": user["privilege"]}
-
 
 # ---- /home (new) ----
 @app.get("/api/home")
@@ -1000,13 +926,6 @@ async def home(request: Request):
 
     print(f"[HOME] Returning response")
     return JSONResponse({"image": b64e(jpeg), "payload": ""})
-
-
-# Back-compat alias for your current client: /api/render behaves like /api/home
-@app.get("/api/render")
-async def render_alias(request: Request):
-    return await home(request)
-
 
 # ---- /submit ----
 @app.post("/api/submit")
