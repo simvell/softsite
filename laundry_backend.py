@@ -93,13 +93,6 @@ def canonical_string(method: str, path: str, ts: str, rid: str, body_bytes: byte
     return f"{method.upper()}\n{path}\n{ts}\n{rid}\n{body_hash}".encode("utf-8")
 
 def verify_signature(headers: Dict[str, str], method: str, path: str, body_bytes: bytes) -> str:
-    """
-    Returns client public_key_b64 if signature is valid.
-    Enforces:
-      - timestamp within +/- 300s
-      - request_id not replayed
-      - Ed25519 signature validates over canonical string
-    """
     pub_b64 = headers.get("x-client-publickey")
     ts = headers.get("x-request-timestamp")
     rid = headers.get("x-request-id")
@@ -228,7 +221,6 @@ def read_all_ledger_entries() -> List[Dict[str, Any]]:
                 entry = json.loads(ln)
                 entries.append(entry)
             except Exception:
-                # ignore malformed lines
                 pass
         return entries
 
@@ -236,10 +228,7 @@ def get_unapplied_ledger_entries() -> List[Dict[str, Any]]:
     state = read_state()
     applied_count = state.get("applied_ledger_lines", 0)
     all_entries = read_all_ledger_entries()
-    # Filter entries with ordinal > applied_count
-    # Entries without ordinals (legacy entries) are assumed to be already applied (ordinal=0)
     unapplied = [e for e in all_entries if e.get("ordinal", 0) > applied_count]
-    # Sort by ordinal to ensure correct order
     unapplied.sort(key=lambda e: e.get("ordinal", 0))
     return unapplied
 
@@ -274,11 +263,9 @@ def append_ledger_lines(lines: List[Dict[str, Any]]) -> None:
         LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
         if not LEDGER_FILE.exists():
             LEDGER_FILE.write_text("", "utf-8")
-        # Get starting ordinal
         start_ordinal = get_next_ledger_ordinal()
         with LEDGER_FILE.open("a", encoding="utf-8") as f:
             for idx, obj in enumerate(lines):
-                # Assign ordinal if not already present
                 if "ordinal" not in obj:
                     obj["ordinal"] = start_ordinal + idx
                 action = obj.get("action", "unknown")
@@ -293,22 +280,18 @@ def parse_json_robust(text: str) -> Any:
     if not text:
         raise ValueError("Empty model response")
 
-    # Sometimes models wrap JSON in markdown fences
     if "```" in text:
         parts = text.split("```")
-        # pick the largest chunk that looks like JSON
         candidates = [p for p in parts if "{" in p or "[" in p]
         if candidates:
             text = max(candidates, key=len).strip()
 
-    # If there’s leading/trailing junk, carve first JSON object/array
     first_obj = text.find("{")
     first_arr = text.find("[")
     start = first_obj if (first_obj != -1 and (first_arr == -1 or first_obj < first_arr)) else first_arr
     if start > 0:
         text = text[start:]
 
-    # Try to trim after last brace/bracket
     last_brace = text.rfind("}")
     last_bracket = text.rfind("]")
     end = max(last_brace, last_bracket)
@@ -317,21 +300,9 @@ def parse_json_robust(text: str) -> Any:
 
     return json.loads(text)
 
-def gen_json(model: str, system: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 12000) -> Any:
-    # Identify component from system prompt
-    if system is CLERK_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Clerk", the front desk agent')):
-        component = "clerk"
-    elif system is CLERK_FINALIZE_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Clerk" again')):
-        component = "clerk_finalizer"
-    elif system is SUPERVISOR_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are "Supervisor", a strict validator')):
-        component = "supervisor"
-    elif system is STATE_UPDATER_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are an isolated "State Updater" agent')):
-        component = "state_updater"
-    elif system is SUMMARY_UPDATER_SYSTEM or (isinstance(system, str) and system.strip().startswith('You are a user habit summarizer')):
-        component = "summary_updater"
-    else:
-        component = "unknown"
-    print(f"[GEN_JSON {component}] Starting {component} request (model: {model}, {len(contents)} content parts)")
+def gen_json(model: str, system_key: str, contents: List[Any], temperature: float = 0.2, max_tokens: int = 12000,) -> Any:
+    system = SYSTEM_PROMPTS.get(system_key)
+    print(f"[GEN_JSON {system_key}] Starting request (model: {model}, {len(contents)} content parts)")
     start_time = time.time()
     resp = GENAI.models.generate_content(
         model=model,
@@ -344,7 +315,7 @@ def gen_json(model: str, system: str, contents: List[Any], temperature: float = 
         ),
     )
     elapsed_time = time.time() - start_time
-    print(f"[GEN_JSON {component}] Response text length: {len(resp.text)} chars, took {elapsed_time:.2f}s")
+    print(f"[GEN_JSON {system_key}] Response text length: {len(resp.text)} chars, took {elapsed_time:.2f}s")
     return parse_json_robust(resp.text)
 
 def extract_first_image_bytes(resp: Any) -> bytes:
@@ -355,7 +326,6 @@ def extract_first_image_bytes(resp: Any) -> bytes:
             if isinstance(data, bytes):
                 return data
             if isinstance(data, str):
-                # In some SDK paths, data can be base64-encoded
                 try:
                     return base64.b64decode(data)
                 except Exception:
@@ -582,6 +552,18 @@ Do not include sensitive data. Do not include other users.
 Output MUST be plain text only (no JSON, no markdown).
 """.strip()
 
+SYSTEM_PROMPTS: Dict[str, str] = {}
+
+SYSTEM_PROMPTS.update(
+    {
+        "clerk": CLERK_SYSTEM,
+        "clerk_finalizer": CLERK_FINALIZE_SYSTEM,
+        "supervisor": SUPERVISOR_SYSTEM,
+        "state_updater": STATE_UPDATER_SYSTEM,
+        "summary_updater": SUMMARY_UPDATER_SYSTEM,
+    }
+)
+
 # =========================
 # Supervisor and state update
 # =========================
@@ -604,7 +586,7 @@ def supervisor_step(user_id: str, privilege: str, proposed_intent: Dict[str, Any
             )
         )
     ]
-    result = gen_json(TEXT_MODEL, SUPERVISOR_SYSTEM, contents, temperature=0.1, max_tokens=18000)
+    result = gen_json(TEXT_MODEL, "supervisor", contents, temperature=0.1, max_tokens=18000)
     print(f"[SUPERVISOR] Decision: {result.get('decision')}, ledger_entries count: {len(result.get('ledger_entries', []))}")
     return result
 
@@ -621,11 +603,9 @@ def state_updater_apply(new_ledger_entries: List[Dict[str, Any]]) -> None:
             )
         )
     ]
-    updated = gen_json(TEXT_MODEL, STATE_UPDATER_SYSTEM, contents, temperature=0.0, max_tokens=24000)
-    # Minimal sanity:
+    updated = gen_json(TEXT_MODEL, "state_updater", contents, temperature=0.0, max_tokens=24000)
     if not isinstance(updated, dict) or "slots" not in updated:
         raise RuntimeError("State updater returned invalid state JSON")
-    # Track applied ledger lines: set to the maximum ordinal of the entries we just applied
     max_ordinal = state.get("applied_ledger_lines", 0)
     for entry in new_ledger_entries:
         ordinal = entry.get("ordinal", 0)
@@ -681,7 +661,6 @@ def ledger_watcher_loop(stop_event: threading.Event) -> None:
                 save_ledger_offset(offset)
 
         except Exception as e:
-            # In MVP: swallow errors to keep server alive.
             print(f"[LEDGER_WATCHER] Error in watcher loop: {e}")
             pass
 
@@ -699,15 +678,7 @@ def reset_session(user_id: str) -> Dict[str, Any]:
     SESSIONS[user_id] = {"started_unix": int(time.time()), "turns": []}
     return SESSIONS[user_id]
 
-def clerk_intake(
-    request_type: str,
-    user_id: str,
-    privilege: str,
-    user_summary: str,
-    annotated_jpeg: Optional[bytes],
-    free_text: str,
-    session: Dict[str, Any],
-) -> Dict[str, Any]:
+def clerk_intake(request_type: str, user_id: str, privilege: str, user_summary: str, annotated_jpeg: Optional[bytes], free_text: str, session: Dict[str, Any],) -> Dict[str, Any]:
     parts: List[Any] = []
     parts.append(
         types.Part.from_text(
@@ -727,7 +698,7 @@ def clerk_intake(
     )
     if annotated_jpeg:
         parts.append(types.Part.from_bytes(data=annotated_jpeg, mime_type="image/jpeg"))
-    return gen_json(TEXT_MODEL, CLERK_SYSTEM, parts, temperature=0.2, max_tokens=14000)
+    return gen_json(TEXT_MODEL, "clerk", parts, temperature=0.2, max_tokens=14000)
 
 def clerk_finalize(user_id: str, privilege: str, user_summary: str, clerk_first: Dict[str, Any], supervisor_result: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
     unapplied_entries = get_unapplied_ledger_entries()
@@ -742,14 +713,13 @@ def clerk_finalize(user_id: str, privilege: str, user_summary: str, clerk_first:
     }
     return gen_json(
         TEXT_MODEL,
-        CLERK_FINALIZE_SYSTEM,
+        "clerk_finalizer",
         [types.Part.from_text(text=json.dumps(payload, ensure_ascii=False))],
         temperature=0.2,
         max_tokens=14000,
     )
 
 def update_user_summary_if_session_ended(user_id: str, existing: str, session: Dict[str, Any]) -> None:
-    # Pull short notes from turns
     notes = []
     for t in session.get("turns", []):
         if isinstance(t, dict) and t.get("note"):
@@ -810,7 +780,6 @@ def _shutdown():
     print(f"[SHUTDOWN] Shutting down backend...")
     _stop_event.set()
 
-# ---- /register (unchanged except privilege="user") ----
 @app.post("/api/register")
 async def register(request: Request):
     print(f"[REGISTER] Registration request received")
@@ -847,7 +816,7 @@ async def register(request: Request):
     return JSONResponse({"token": token, "user_id": user_id})
 
 def _auth_user(request: Request) -> Dict[str, str]:
-    body_bytes = b""  # body is handled by endpoint when needed
+    body_bytes = b""
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, body_bytes)
     require_token_for_pub(dict(request.headers), pub_b64)
     user = USERS.get(pub_b64)
@@ -855,11 +824,9 @@ def _auth_user(request: Request) -> Dict[str, str]:
         raise HTTPException(status_code=401, detail="Unknown user (register first)")
     return {"pub_b64": pub_b64, "user_id": user["user_id"], "privilege": user["privilege"]}
 
-# ---- /home (new) ----
 @app.get("/api/home")
 async def home(request: Request):
     print(f"[HOME] Home request received")
-    # GET with signature based on empty body (same as earlier mock render)
     pub_b64 = verify_signature(dict(request.headers), request.method, request.url.path, b"")
     require_token_for_pub(dict(request.headers), pub_b64)
     user = USERS.get(pub_b64)
@@ -870,56 +837,38 @@ async def home(request: Request):
     privilege = user["privilege"]
     print(f"[HOME] Authenticated user: user_id={user_id}, privilege={privilege}")
 
-    # Start a NEW session
     session = reset_session(user_id)
     summary = load_user_summary(user_id)
     print(f"[HOME] Session reset, summary length: {len(summary)} chars")
 
-    # Step 1: Clerk intake (should propose view_home intent)
     print(f"[HOME] Calling clerk_intake...")
-    clerk_first = clerk_intake(
-        request_type="home",
-        user_id=user_id,
-        privilege=privilege,
-        user_summary=summary,
-        annotated_jpeg=None,
-        free_text="",
-        session=session,
-    )
+    clerk_first = clerk_intake(request_type="home", user_id=user_id, privilege=privilege, user_summary=summary, annotated_jpeg=None, free_text="", session=session)
 
     proposed = clerk_first.get("proposed_intent")
     print(f"[HOME] Clerk proposed intent: {proposed}")
     supervisor_result = {"decision": "reject", "reason": "No intent proposed", "ledger_entries": [], "result_data": {}}
 
     if isinstance(proposed, dict) and proposed.get("intent_type"):
-        # Step 2: Supervisor validates and executes (may log view intent)
         print(f"[HOME] Calling supervisor_step for intent_type={proposed.get('intent_type')}")
         supervisor_result = supervisor_step(user_id, privilege, proposed)
         print(f"[HOME] Supervisor decision: {supervisor_result.get('decision')}, reason: {supervisor_result.get('reason')}")
 
-        # Commit ledger if approve/adjust with entries
         entries = supervisor_result.get("ledger_entries") or []
         if supervisor_result.get("decision") in ("approve", "adjust") and isinstance(entries, list) and entries:
             print(f"[HOME] Appending {len(entries)} ledger entries")
             append_ledger_lines(entries)
 
-    # Step 3: Clerk finalize a user-facing response
     print(f"[HOME] Calling clerk_finalize...")
     clerk_final = clerk_finalize(user_id, privilege, summary, clerk_first, supervisor_result, session)
 
-    # Save session note
-    session["turns"].append(
-        {"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()}
-    )
+    session["turns"].append({"ts": int(time.time()), "note": clerk_final.get("interaction_note_for_summary", "").strip()})
 
-    # Combine supervisor's result_data with clerk's ui_data_hint instructions
     result_data = supervisor_result.get("result_data") or {}
     ui_data_hint = clerk_final.get("ui_data_hint")
     print(f"[HOME] Generating GUI image from result_data + ui_data_hint...")
     jpeg = generate_gui_image_from_data(result_data, ui_data_hint)
     print(f"[HOME] Generated image size: {len(jpeg)} bytes")
 
-    # End session summary update if requested
     if clerk_final.get("session_end") is True:
         print(f"[HOME] Session ended, updating user summary")
         update_user_summary_if_session_ended(user_id, summary, session)
@@ -947,7 +896,6 @@ async def submit(request: Request):
     except Exception:
         raise HTTPException(status_code=400, detail="Bad JSON")
 
-    # Client sends both images; we use annotated for intent reading.
     img_annot_b64 = data.get("image_annotated")
     free_text = data.get("text", "") or ""
 
@@ -964,17 +912,8 @@ async def submit(request: Request):
     summary = load_user_summary(user_id)
     print(f"[SUBMIT] Session retrieved, summary length: {len(summary)} chars, free_text length: {len(free_text)}")
 
-    # Step 1: Clerk intake (interpret user)
     print(f"[SUBMIT] Calling clerk_intake...")
-    clerk_first = clerk_intake(
-        request_type="submit",
-        user_id=user_id,
-        privilege=privilege,
-        user_summary=summary,
-        annotated_jpeg=annotated_jpeg,
-        free_text=free_text,
-        session=session,
-    )
+    clerk_first = clerk_intake(request_type="submit", user_id=user_id, privilege=privilege, user_summary=summary, annotated_jpeg=annotated_jpeg, free_text=free_text, session=session)
 
     proposed = clerk_first.get("proposed_intent")
     print(f"[SUBMIT] Clerk proposed intent: {proposed}")
